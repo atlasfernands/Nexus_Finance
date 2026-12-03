@@ -19,26 +19,36 @@ import {
   TransactionType,
 } from "../types";
 import { cn } from "../lib/utils";
+import {
+  filterTransactions,
+  INITIAL_TRANSACTION_FILTERS,
+  transactionCategoryOptions,
+  type TransactionFilters,
+} from "../features/transactions/transactionSearch";
+
+const filterControl = "block min-h-11 w-full min-w-0 max-w-full rounded-lg border border-brand-border bg-slate-900 px-3 py-2 text-base text-slate-200 [color-scheme:dark] focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-green";
+const filterLabel = "grid min-w-0 gap-1 text-sm text-slate-300";
 
 export default function Transactions() {
   const { state, dispatch } = useFinance();
-  const [searchTerm, setSearchTerm] = useState("");
-  const [filterType, setFilterType] = useState<TransactionType | "todos">("todos");
-  const [filterSub, setFilterSub] = useState<TransactionSubcategory | "todos">("todos");
+  const [filters, setFilters] = useState(INITIAL_TRANSACTION_FILTERS);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
 
-  const filteredTransactions = useMemo(() => {
-    return state.transactions.filter((transaction) => {
-      const matchSearch =
-        transaction.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        transaction.category.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchType = filterType === "todos" || transaction.type === filterType;
-      const matchSub = filterSub === "todos" || transaction.subcategory === filterSub;
+  const categories = useMemo(() => transactionCategoryOptions(state.transactions), [state.transactions]);
+  const filteredTransactions = useMemo(
+    () => filterTransactions(state.transactions, filters),
+    [filters, state.transactions]
+  );
+  const invalidRange = Boolean(filters.fromDate && filters.toDate && filters.fromDate > filters.toDate);
+  const hasFilters = Object.keys(INITIAL_TRANSACTION_FILTERS).some((key) => {
+    const field = key as keyof TransactionFilters;
+    return filters[field] !== INITIAL_TRANSACTION_FILTERS[field];
+  });
 
-      return matchSearch && matchType && matchSub;
-    });
-  }, [filterSub, filterType, searchTerm, state.transactions]);
+  function setFilter<K extends keyof TransactionFilters>(key: K, value: TransactionFilters[K]) {
+    setFilters((current) => ({ ...current, [key]: value }));
+  }
 
   const openEdit = (transaction: Transaction) => {
     setEditingTransaction(transaction);
@@ -70,45 +80,90 @@ export default function Transactions() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 rounded-xl border border-brand-border bg-brand-card p-4 xl:flex-row xl:items-center xl:justify-between">
-        <div className="relative w-full xl:max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
-          <input
-            type="text"
-            placeholder="Buscar por descricao ou categoria..."
-            className="w-full rounded-lg border border-brand-border bg-slate-900 py-2 pl-10 pr-4 text-slate-200 transition-all focus:border-brand-green focus:outline-none"
-            value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
-          />
-        </div>
-
-        <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2 xl:flex xl:w-auto">
-          <select
-            className="min-w-0 rounded-lg border border-brand-border bg-slate-900 px-3 py-2 text-sm text-slate-200"
-            value={filterType}
-            onChange={(event) => setFilterType(event.target.value as TransactionType | "todos")}
-          >
-            <option value="todos">Todos Tipos</option>
-            <option value={TransactionType.INCOME}>Entradas</option>
-            <option value={TransactionType.EXPENSE}>Saidas</option>
-          </select>
-          <select
-            className="min-w-0 rounded-lg border border-brand-border bg-slate-900 px-3 py-2 text-sm text-slate-200"
-            value={filterSub}
-            onChange={(event) => setFilterSub(event.target.value as TransactionSubcategory | "todos")}
-          >
-            <option value="todos">Casa e Loja</option>
-            <option value={TransactionSubcategory.HOME}>Casa</option>
-            <option value={TransactionSubcategory.STORE}>Loja</option>
-          </select>
+      <section aria-label="Buscar lançamentos" className="space-y-4 rounded-xl border border-brand-border bg-brand-card p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <label className={cn(filterLabel, "flex-1")}>
+            Buscar por nome ou descrição
+            <span className="relative block min-w-0">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
+              <input
+                type="search"
+                placeholder="Ex.: Internet"
+                className={cn(filterControl, "pl-10")}
+                value={filters.query}
+                onChange={(event) => setFilter("query", event.target.value)}
+              />
+            </span>
+          </label>
           <button
+            type="button"
             onClick={openCreate}
-            className="btn-primary flex w-full items-center justify-center gap-2 whitespace-nowrap sm:col-span-2 xl:w-auto"
+            className="btn-primary flex min-h-11 w-full items-center justify-center gap-2 whitespace-nowrap sm:w-auto"
           >
-            <Plus size={18} /> Novo Lancamento
+            <Plus size={18} /> Novo lançamento
           </button>
         </div>
-      </div>
+
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <label className={cn(filterLabel, "col-span-2 lg:col-span-1")}>
+            Categoria
+            <select className={filterControl} value={filters.category} onChange={(event) => setFilter("category", event.target.value)}>
+              <option value="">Todas as categorias</option>
+              {categories.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className={filterLabel}>
+            De
+            <input
+              type="date"
+              className={cn(filterControl, "appearance-none")}
+              value={filters.fromDate}
+              aria-invalid={invalidRange || undefined}
+              aria-describedby={invalidRange ? "transaction-date-error" : undefined}
+              onChange={(event) => setFilter("fromDate", event.target.value)}
+            />
+          </label>
+          <label className={filterLabel}>
+            Até
+            <input
+              type="date"
+              className={cn(filterControl, "appearance-none")}
+              value={filters.toDate}
+              aria-invalid={invalidRange || undefined}
+              aria-describedby={invalidRange ? "transaction-date-error" : undefined}
+              onChange={(event) => setFilter("toDate", event.target.value)}
+            />
+          </label>
+          <label className={filterLabel}>
+            Tipo
+            <select className={filterControl} value={filters.type} onChange={(event) => setFilter("type", event.target.value as TransactionFilters["type"])}>
+              <option value="todos">Todos os tipos</option>
+              <option value={TransactionType.INCOME}>Entradas</option>
+              <option value={TransactionType.EXPENSE}>Saídas</option>
+            </select>
+          </label>
+          <label className={filterLabel}>
+            Área
+            <select className={filterControl} value={filters.subcategory} onChange={(event) => setFilter("subcategory", event.target.value as TransactionFilters["subcategory"])}>
+              <option value="todos">Casa e Loja</option>
+              <option value={TransactionSubcategory.HOME}>Casa</option>
+              <option value={TransactionSubcategory.STORE}>Loja</option>
+            </select>
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="status" className={cn("text-sm", invalidRange ? "text-brand-yellow" : "text-slate-400")}>
+            {invalidRange
+              ? <span id="transaction-date-error">A data final deve ser igual ou posterior à inicial.</span>
+              : `${filteredTransactions.length} de ${state.transactions.length} lançamentos`}
+          </p>
+          {hasFilters && (
+            <button type="button" onClick={() => setFilters(INITIAL_TRANSACTION_FILTERS)} className="min-h-11 rounded-lg border border-brand-border px-3 text-sm font-semibold text-slate-200 hover:bg-slate-800 focus-visible:outline focus-visible:outline-brand-green">
+              Limpar filtros
+            </button>
+          )}
+        </div>
+      </section>
 
       <div className="trading-card overflow-hidden">
         <div className="overflow-x-auto pb-4">
@@ -196,12 +251,12 @@ export default function Transactions() {
             </tbody>
           </table>
 
-          {filteredTransactions.length === 0 && (
-            <div className="py-20 text-center italic text-slate-500">
-              Nenhum lancamento encontrado para os filtros selecionados.
-            </div>
-          )}
         </div>
+        {filteredTransactions.length === 0 && !invalidRange && (
+          <p className="px-4 py-10 text-center text-sm text-slate-400">
+            {hasFilters ? "Nenhum lançamento encontrado com esses filtros." : "Nenhum lançamento cadastrado."}
+          </p>
+        )}
       </div>
       <TransactionFormModal
         isOpen={isModalOpen}
